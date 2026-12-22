@@ -95,8 +95,18 @@ async function api(path, opts = {}) {
 async function logout() { try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch {} location.href = "/"; }
 function signedOut() {
   $("#app").innerHTML = `<div id="login"><h2>Trailscape back office</h2>
-    <p class="muted">This page is for the Trailscape admin account. Sign in on the site under My trips, then come back here.</p>
-    <a class="btn primary" href="/#trips" style="text-align:center;text-decoration:none">Sign in</a></div>`;
+    <p class="muted">This page is for the Trailscape admin account. Sign in to carry on.</p>
+    <form id="signin" style="display:grid;gap:10px"><label>Email<br><input name="email" type="email" autocomplete="username" required style="width:100%"></label>
+      <label>Password<br><input name="password" type="password" autocomplete="current-password" required style="width:100%"></label>
+      <button class="btn primary">Sign in</button><p class="muted" role="alert"></p></form></div>`;
+  $("#signin").onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target, msg = f.querySelector("[role=alert]"); msg.textContent = "";
+    const r = await fetch("/api/auth/password", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: f.email.value, password: f.password.value }) }).catch(() => null);
+    if (r && r.ok) return location.reload();
+    const d = r ? await r.json().catch(() => ({})) : {}; msg.textContent = d.error || "Couldn't sign in. Please try again.";
+  };
 }
 
 // Every section button in the header carries data-nav; exactly one is pressed (black) at a time.

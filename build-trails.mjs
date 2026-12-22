@@ -5,7 +5,11 @@
 // It never fails the build: if OpenStreetMap can't be reached, it writes an empty file and the map shows no trails.
 // Afterwards it copies the site's files into public/, the folder Cloudflare Pages serves.
 // Pages settings: build command `node build-trails.mjs`, build output directory `public`.
-import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, copyFileSync, cpSync } from "node:fs";
+
+// Which site goes live: "lanai" = the Lānai coming-soon page (lanai/), "trailscape" = the full Trailscape site.
+// The back office (admin.html) and the API are published with both. Full Trailscape copy: branch saved/trailscape-2026-12-22.
+const SITE = "lanai";
 
 const API = "https://api.openstreetmap.org/api/0.6";
 const HEADERS = { "User-Agent": "Trailscape-site-build/1.0 (static trail overlay; runs once per deploy)" };
@@ -104,6 +108,14 @@ async function main() {
   console.log(`trails-data.js: ${lines.length} of ${trails.length} trails`);
 }
 
+// Lānai: the one page, plus the back office. Any other address shows the page (Pages does that when there is no 404.html).
+function publishLanai() {
+  const root = new URL("./", import.meta.url), out = new URL("./public/", import.meta.url);
+  mkdirSync(out, { recursive: true });
+  cpSync(new URL("./lanai/", root), out, { recursive: true });
+  for (const f of ["admin.html", "_headers"]) copyFileSync(new URL(f, root), new URL(f, out));
+}
+
 // Copy the site (every top-level file except the build and repo files) into public/ for Cloudflare Pages to serve.
 function publish() {
   const root = new URL("./", import.meta.url), out = new URL("./public/", import.meta.url);
@@ -115,7 +127,8 @@ function publish() {
   }
 }
 
-main().catch(err => {
+if (SITE === "lanai") publishLanai();
+else main().catch(err => {
   console.warn("Could not build trails from OpenStreetMap; the map will show no trails this deploy.", err);
   writeFileSync(new URL("./trails-data.js", import.meta.url), HEAD + "const TRAILS_TXT = ``;\n");
 }).finally(publish);
