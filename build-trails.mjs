@@ -6,6 +6,9 @@
 // Afterwards it copies the site's files into public/, the folder Cloudflare Pages serves.
 // Pages settings: build command `node build-trails.mjs`, build output directory `public`.
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, copyFileSync, cpSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 
 // Which site goes live: "lanai" = the Lānai coming-soon page (lanai/), "trailscape" = the full Trailscape site.
 // The back office (admin.html) and the API are published with both. Full Trailscape copy: branch saved/trailscape-2026-12-22.
@@ -109,11 +112,30 @@ async function main() {
 }
 
 // Lānai: the one page, plus the back office. Any other address shows the page (Pages does that when there is no 404.html).
-function publishLanai() {
+// The scroll scenes are too big to keep in the repo by hand, so they are fetched once per build and served from our own domain.
+// If they can't be fetched the build fails on purpose: Cloudflare then keeps the previous version live.
+const SCENES = { url: "https://d2ol7oe51mr4n9.cloudfront.net/user_3G5Pr2RTomfQej0lJczgx3GlnZx/661c96e7-142f-4452-af1c-0b3307c91975.tar",
+  sha256: "4110853c1ca0c64222c497126b2af83a2e500d77381b4aaf28622d33b4ee2ddc" };
+async function fetchScenes(dir) {
+  let buf;
+  for (let attempt = 1; !buf; attempt++) {
+    try {
+      const r = await fetch(SCENES.url);
+      if (!r.ok) throw new Error(`${r.status} for the scroll scenes`);
+      buf = Buffer.from(await r.arrayBuffer());
+    } catch (e) { if (attempt === 4) throw e; await new Promise(res => setTimeout(res, 2000 * attempt)); }
+  }
+  if (createHash("sha256").update(buf).digest("hex") !== SCENES.sha256) throw new Error("The scroll scenes file is not the one expected");
+  mkdirSync(dir, { recursive: true });
+  execFileSync("tar", ["-xf", "-", "-C", fileURLToPath(dir)], { input: buf });
+}
+
+async function publishLanai() {
   const root = new URL("./", import.meta.url), out = new URL("./public/", import.meta.url);
   mkdirSync(out, { recursive: true });
   cpSync(new URL("./lanai/", root), out, { recursive: true });
   for (const f of ["admin.html", "_headers"]) copyFileSync(new URL(f, root), new URL(f, out));
+  await fetchScenes(new URL("./scenes/1/", out));
 }
 
 // Copy the site (every top-level file except the build and repo files) into public/ for Cloudflare Pages to serve.
@@ -127,7 +149,7 @@ function publish() {
   }
 }
 
-if (SITE === "lanai") publishLanai();
+if (SITE === "lanai") await publishLanai();
 else main().catch(err => {
   console.warn("Could not build trails from OpenStreetMap; the map will show no trails this deploy.", err);
   writeFileSync(new URL("./trails-data.js", import.meta.url), HEAD + "const TRAILS_TXT = ``;\n");

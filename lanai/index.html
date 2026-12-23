@@ -10,13 +10,15 @@
 <meta property="og:image" content="https://d2ol7oe51mr4n9.cloudfront.net/user_3G5Pr2RTomfQej0lJczgx3GlnZx/a6af49e6-b28c-459e-a6d3-72766f32ccf8.jpg">
 <meta name="theme-color" content="#2A1712">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" as="image" href="/scenes/1/ts.webp" media="(max-width:900px) and (orientation:portrait)">
+<link rel="preload" as="image" href="/scenes/1/ws.webp" media="not all and (max-width:900px) and (orientation:portrait)">
 <link rel="preload" href="/fonts/SortsMillGoudy-latin-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face{font-family:"Sorts Mill Goudy";src:url(/fonts/SortsMillGoudy-latin-normal.woff2) format("woff2");font-display:swap}
 @font-face{font-family:"Instrument Sans";src:url(/fonts/InstrumentSans-latin.woff2) format("woff2");font-weight:400 700;font-display:swap}
 @font-face{font-family:"Instrument Sans";src:url(/fonts/InstrumentSans-latin-ext.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+0100-02BA}
 :root{--bone:#F1EBDD;--dusk:#2A1712;--butter:#EBDD8A;--canvas:#E2D6BE;--bark:#6A5547;
-  --step:36; /* how far (in % of the screen height) someone scrolls per scene: lower = faster */
+  --step:50; /* how far (in % of the screen height) someone scrolls per scene: lower = faster */
   --vh:1vh}
 @supports (height:1lvh){:root{--vh:1lvh}}
 *{box-sizing:border-box;margin:0}
@@ -114,46 +116,41 @@ button[disabled]{opacity:.7;cursor:default}
 </main>
 <script>
 // Scroll scenes: the beach photo is the hero; as the visitor scrolls, the pinned hero cuts through five other places.
-// Each set is one tall image of five equal frames, so all five are ready together. Until it has loaded the beach stays.
+// A small strip holding all five scenes loads with the page, so they can show at once; each sharp scene then replaces its small one.
 (() => {
-  const SETS = { wide: 'https://d2ol7oe51mr4n9.cloudfront.net/user_3G5Pr2RTomfQej0lJczgx3GlnZx/5c8f7bff-f548-4dfb-8923-8e44dc2a5368.jpg', tall: 'https://d2ol7oe51mr4n9.cloudfront.net/user_3G5Pr2RTomfQej0lJczgx3GlnZx/3402390a-fd5b-41b3-8e01-fa541c5dd906.jpg' }, N = 5;
+  const DIR = '/scenes/1/', N = 5; // w0-w4 and t0-t4: sharp scenes (wide, tall). ws, ts: the small strips
   const run = document.getElementById('run'), stage = document.getElementById('stage'), cue = document.getElementById('cue');
   const tall = matchMedia('(max-width:900px) and (orientation:portrait)');
   const step = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--step')) / 100;
-  const cache = {};
-  let frames = [], shown = -1, want = '';
-  const build = key => cache[key] ||= new Promise((ok, no) => {
+  let frames = [], shown = -1, turn = 0;
+  const get = (name, tries = 3) => new Promise((ok, no) => {
     const im = new Image();
-    im.onload = () => {
-      const h = im.naturalHeight / N;
-      ok(Array.from({ length: N }, (_, i) => {
-        const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = h; c.setAttribute('aria-hidden', 'true');
-        c.getContext('2d').drawImage(im, 0, i * h, im.naturalWidth, h, 0, 0, im.naturalWidth, h);
-        return c;
-      }));
-    };
-    im.onerror = () => { delete cache[key]; no(); };
-    im.src = SETS[key];
+    im.onload = () => ok(im);
+    im.onerror = () => tries > 1 ? setTimeout(() => get(name, tries - 1).then(ok, no), 1000) : no();
+    im.src = DIR + name + '.webp';
   });
+  const paint = (c, im, y, h) => { c.width = im.naturalWidth; c.height = h; c.getContext('2d').drawImage(im, 0, y, im.naturalWidth, h, 0, 0, im.naturalWidth, h); c.ready = true; };
   const draw = () => {
     const y = -run.getBoundingClientRect().top / stage.offsetHeight;
-    const k = Math.max(-1, Math.min(N - 1, Math.floor((y - .14) / step)));
+    let k = Math.max(-1, Math.min(N - 1, Math.floor((y - .14) / step)));
+    while (k >= 0 && !frames[k]?.ready) k--; // not here yet: keep the scene before it
     cue.classList.toggle('off', y > .05);
     if (k === shown) return;
     shown = k; frames.forEach((c, i) => c.classList.toggle('on', i === k));
   };
-  const load = async () => {
-    const key = want = tall.matches ? 'tall' : 'wide';
-    try {
-      const f = await build(key); if (key !== want) return;
-      frames.forEach(c => c.remove()); frames = f; f.forEach(c => stage.insertBefore(c, stage.querySelector('.top'))); shown = -2; draw();
-    } catch {}
+  const load = () => {
+    const mine = ++turn, set = tall.matches ? 't' : 'w';
+    frames.forEach(c => c.remove());
+    frames = Array.from({ length: N }, () => { const c = document.createElement('canvas'); c.setAttribute('aria-hidden', 'true'); stage.insertBefore(c, stage.querySelector('.top')); return c; });
+    shown = -2; draw();
+    const mineFrames = frames, sharp = [];
+    get(set + 's').then(im => { if (mine !== turn) return; const h = im.naturalHeight / N; mineFrames.forEach((c, i) => { if (!sharp[i]) paint(c, im, i * h, h); }); draw(); }, () => {});
+    mineFrames.forEach((c, i) => get(set + i).then(im => { if (mine !== turn) return; sharp[i] = true; paint(c, im, 0, im.naturalHeight); draw(); }, () => {}));
   };
   let queued = false;
   const tick = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } };
   addEventListener('scroll', tick, { passive: true }); addEventListener('resize', tick); tall.addEventListener('change', load);
-  if (document.readyState === 'complete') load(); else addEventListener('load', load);
-  draw();
+  load();
 })();
 (() => {
   const f = document.getElementById('f'), input = f.email, note = document.getElementById('note'), btn = f.querySelector('button');
